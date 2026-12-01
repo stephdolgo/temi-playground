@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_2" data-name="Layer 2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 136.69 194.34">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: none;
+        stroke: #191919;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 24px;
+      }
+    </style>
+  </defs>
+  <g id="eyes">
+    <path class="cls-1" d="M65.03,12s15.22,13.36,41.32,44.51c8.29,9.89,3.85,60.9,14.31,78.55,22.54,38.03-54.37,64.33-108.66,34.17"/>
+  </g>
+</svg>

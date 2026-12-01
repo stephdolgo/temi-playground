@@ -39,6 +39,10 @@ android {
 
 dependencies {
     implementation("com.robotemi:sdk:1.139.0")
+    // Camera testing without a temi: CameraX + on-device ML Kit face detection (bundled model).
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.mlkit.face.detection)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

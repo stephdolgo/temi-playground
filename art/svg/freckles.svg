@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_2" data-name="Layer 2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 186.17 104.11">
+  <defs>
+    <style>
+      .cls-1 {
+        opacity: .4;
+      }
+    </style>
+  </defs>
+  <g id="eyes">
+    <g class="cls-1">
+      <circle cx="20.46" cy="20.46" r="20.46"/>
+      <circle cx="93.09" cy="20.46" r="20.46"/>
+      <circle cx="165.71" cy="20.46" r="20.46"/>
+      <circle cx="61.39" cy="83.64" r="20.46"/>
+      <circle cx="134.02" cy="83.64" r="20.46"/>
+    </g>
+  </g>
+</svg>

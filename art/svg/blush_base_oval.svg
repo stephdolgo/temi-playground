@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_2" data-name="Layer 2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 236.74 168.38">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #191919;
+        opacity: .4;
+      }
+    </style>
+  </defs>
+  <g id="eyes">
+    <ellipse class="cls-1" cx="118.37" cy="84.19" rx="118.37" ry="84.19"/>
+  </g>
+</svg>

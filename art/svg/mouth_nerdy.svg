@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_2" data-name="Layer 2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 355.58 139.12">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .cls-1, .cls-2 {
+        stroke: #191919;
+        stroke-width: 24px;
+      }
+
+      .cls-2 {
+        fill: #fff;
+        stroke-miterlimit: 10;
+      }
+    </style>
+  </defs>
+  <g id="eyes">
+    <g>
+      <g>
+        <path class="cls-2" d="M169.29,50.97h81.64v35.31c0,22.53-18.29,40.82-40.82,40.82h0c-22.53,0-40.82-18.29-40.82-40.82V50.97H169.29Z" transform="translate(10.74 -21.98) rotate(6.15)"/>
+        <path class="cls-2" d="M88.13,42.23h81.63v35.31c0,22.53-18.29,40.82-40.82,40.82h0c-22.52,0-40.81-18.29-40.81-40.82V42.23H88.13Z" transform="translate(9.34 -13.34) rotate(6.15)"/>
+      </g>
+      <path class="cls-1" d="M12,12s134.06,46.46,331.58,37.82"/>
+    </g>
+  </g>
+</svg>

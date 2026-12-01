@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_2" data-name="Layer 2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 166.62">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #fff;
+        stroke: #191919;
+        stroke-miterlimit: 10;
+        stroke-width: 24px;
+      }
+
+      .cls-2 {
+        fill: #191919;
+      }
+    </style>
+  </defs>
+  <g id="eyes">
+    <g>
+      <ellipse class="cls-1" cx="215" cy="83.31" rx="203" ry="71.31"/>
+      <path class="cls-2" d="M117.63,83.31c0,41.82,28.03,75.72,96.32,75.72,68.29,0,98.42-33.9,98.42-75.72,0-41.82-30.13-75.72-98.42-75.72C145.66,7.59,117.63,41.49,117.63,83.31Z"/>
+    </g>
+  </g>
+</svg>

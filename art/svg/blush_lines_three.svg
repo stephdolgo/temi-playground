@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_2" data-name="Layer 2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 91.97 94.11">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: none;
+        stroke: #191919;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 24px;
+      }
+    </style>
+  </defs>
+  <g id="eyes">
+    <g>
+      <line class="cls-1" x1="12" y1="30.08" x2="12" y2="64.03"/>
+      <line class="cls-1" x1="46.23" y1="12" x2="46.23" y2="82.11"/>
+      <line class="cls-1" x1="79.97" y1="30.08" x2="79.97" y2="64.03"/>
+    </g>
+  </g>
+</svg>
