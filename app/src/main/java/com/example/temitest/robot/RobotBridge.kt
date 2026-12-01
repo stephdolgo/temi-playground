@@ -40,6 +40,12 @@ interface RobotEvents {
     fun onPersonExpression(smiling: Float?, leftEyeOpen: Float?, rightEyeOpen: Float?, headTilt: Float?) {}
     fun onWakeWord() {}
     fun onListening(active: Boolean) {}
+    /** Someone is talking right now: [partial] is what's been heard so far (may be empty). */
+    fun onHearing(partial: String) {}
+    /** Background listening is on (the mic is open) or off, for the listening dot. Doesn't change the face. */
+    fun onMicActive(active: Boolean) {}
+    /** Microphone loudness while listening (dB, roughly -2 silent … 10 loud), for the listening dot. */
+    fun onMicLevel(rmsDb: Float) {}
     fun onHeard(text: String) {}
     fun onUnderstood(action: String?) {}
     fun onSpeaking(status: SpeechStatus) {}

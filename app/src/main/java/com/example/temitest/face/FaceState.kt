@@ -83,6 +83,8 @@ class FaceState(
 
     private val handler = Handler(Looper.getMainLooper())
     private val backToIdle = Runnable {
+        holdUntil = 0L
+        moodShowing = false
         val next = busy ?: idle
         if (next != expression) mouth = pickMouth(next)
         expression = next
@@ -132,10 +134,119 @@ class FaceState(
             else if (newExpression != expression) mouth = pickMouth(newExpression)
             expression = newExpression
             if (holdMs > 0) handler.postDelayed(backToIdle, holdMs)
+            // A specific face holds until its time is up (or until changed); then the mood can show.
+            moodShowing = false
+            holdUntil = when {
+                holdMs > 0 -> now() + holdMs
+                newExpression == idle -> 0L
+                else -> Long.MAX_VALUE
+            }
         }
     }
 
     fun backToIdleNow() = show(busy ?: idle)
+
+    // ---------- Mood (feelings from conversation) ----------
+
+    /** How temi feels; see Mood. Drifts back to neutral; shown when nothing more specific is. */
+    private val mood = Mood()
+
+    /** For the debug overlay. */
+    var moodValence by mutableStateOf(0f)
+        private set
+    var moodArousal by mutableStateOf(0f)
+        private set
+
+    /** Extra blush after a compliment, 0–1, fading away. */
+    var blushBoost by mutableStateOf(0f)
+        private set
+
+    /** The last thing heard and what was decided about it (debug overlay). */
+    var lastHeard: Conversation.Heard? by mutableStateOf(null)
+        private set
+
+    private var holdUntil = 0L
+    private var moodShowing = false
+    private fun now() = android.os.SystemClock.uptimeMillis()
+
+    /** React to something said: a cue's face right away, and the mood nudged by its sentiment. */
+    fun hear(heard: Conversation.Heard) = handler.post {
+        lastHeard = heard
+        mood.nudge(heard.dValence, heard.dArousal)
+        if (heard.compliment) blushBoost = 1f
+        when {
+            heard.request != null -> doRequest(heard.request)
+            heard.yawn -> yawn()
+            heard.expression != null -> show(heard.expression, heard.holdMs.takeIf { it > 0 } ?: Conversation.CUE_HOLD_MS, heard.mouth)
+            expression == Expression.RESTFUL -> show(idle) // wakes up, then the mood shows
+            else -> moodTick()
+        }
+    }
+
+    /** Do what was asked: show a face, yawn, wink, close eyes, look somewhere, sleep or wake up. */
+    private fun doRequest(request: Request) {
+        when (request) {
+            is Request.ShowFace -> show(request.expression, REQUESTED_FACE_MS)
+            Request.Yawn -> yawn()
+            Request.Wink -> flashEyes("wink" to "neutral", REQUESTED_WINK_MS)
+            Request.CloseEyes -> flashEyes("closeddown" to "closeddown", REQUESTED_CLOSED_EYES_MS)
+            is Request.Look -> {
+                gaze = request.gaze
+                handler.removeCallbacks(lookBack)
+                handler.postDelayed(lookBack, REQUESTED_LOOK_MS)
+            }
+            Request.Sleep -> show(Expression.RESTFUL)                     // stays asleep until something happens
+            Request.WakeUp -> if (expression == Expression.RESTFUL) show(idle) else blinkRequest++
+        }
+    }
+
+    private val lookBack = Runnable { gaze = Gaze.CENTER }
+    private val eyesBack = Runnable { eyesOverride = null }
+
+    /** Show these eyes for a moment, then the expression's own again. */
+    private fun flashEyes(eyes: Pair<String, String>, ms: Long) {
+        handler.removeCallbacks(eyesBack)
+        eyesOverride = eyes
+        handler.postDelayed(eyesBack, ms)
+    }
+
+    /** Someone is talking: look attentive until they finish (refreshed by each partial result). */
+    fun attentive() = show(Expression.INQUISITIVE, ATTENTIVE_HOLD_MS)
+
+    private val moodTicker: Runnable = object : Runnable {
+        override fun run() {
+            mood.decay(MOOD_TICK_MS)
+            blushBoost = (blushBoost * BLUSH_BOOST_FADE).let { if (it < 0.02f) 0f else it }
+            moodTick()
+            handler.postDelayed(this, MOOD_TICK_MS)
+        }
+    }
+
+    /** Show the mood's face when nothing more specific is showing; back to idle when it fades. */
+    private fun moodTick() {
+        moodValence = mood.valence
+        moodArousal = mood.arousal
+        if (waking || yawning || busy != null || now() < holdUntil) return
+        if (expression != idle && !moodShowing) return // e.g. resting, following
+        val face = mood.face()
+        if (face == null) {
+            if (moodShowing) {
+                apply(idle, 0, null)
+                moodShowing = false
+            }
+            return
+        }
+        val mouthChanged = face.mouth != null && face.mouth != mouth
+        if (!moodShowing || face.expression != expression || mouthChanged) {
+            apply(face.expression, 0, face.mouth)
+            holdUntil = 0L
+            moodShowing = true
+        }
+    }
+
+    init {
+        handler.postDelayed(moodTicker, MOOD_TICK_MS)
+    }
 
     // ---------- Waking up ----------
 
@@ -239,6 +350,19 @@ class FaceState(
     }
 
     companion object {
+        /** Requests: how long an asked-for face, wink, closed eyes or look lasts. */
+        const val REQUESTED_FACE_MS = 4_000L
+        const val REQUESTED_WINK_MS = 700L
+        const val REQUESTED_CLOSED_EYES_MS = 3_000L
+        const val REQUESTED_LOOK_MS = 2_000L
+
+        /** How often the mood drifts and is re-checked. */
+        const val MOOD_TICK_MS = 500L
+        /** While someone talks, the curious "listening" face holds this long after each partial word. */
+        const val ATTENTIVE_HOLD_MS = 1_500L
+        /** Compliment blush fades by this factor each tick (~5 s to fade). */
+        const val BLUSH_BOOST_FADE = 0.88f
+
         /** Wake-up: rest this long before the yawn… */
         const val WAKE_REST_MS = 1_200L
         /** …then two slow blinks, each followed by this pause… */

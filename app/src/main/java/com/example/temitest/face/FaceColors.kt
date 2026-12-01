@@ -4,6 +4,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import android.graphics.Color as AndroidColor
 
+/**
+ * Blush timing: a new blush waits this long before appearing (brief faces don't blush), fades in,
+ * and when it goes away lingers then fades out, so it doesn't bounce between faces.
+ */
+const val BLUSH_APPEAR_DELAY_MS = 800L
+const val BLUSH_LINGER_MS = 1_500L
+const val BLUSH_FADE_IN_MS = 900
+const val BLUSH_FADE_OUT_MS = 1_200
+
+/** Extra blush opacity right after a compliment (fades over a few seconds). */
+const val BLUSH_COMPLIMENT_EXTRA = 0.3f
+
 /** Blush opacity over the background. */
 const val BLUSH_ALPHA = 0.6f
 
@@ -33,7 +45,7 @@ private const val BLUSH_DARKEN = 0.85f
 /**
  * Screen background behind the face. Every color decision goes through here.
  *
- * Today each expression has its own color. To switch to a few fixed alert colors later,
+ * Today it's one steady orange (FACE_BACKGROUND). To switch to a few fixed alert colors later,
  * replace the body with something like:
  *
  *   enum class Alert(val color: Color) {
@@ -44,7 +56,32 @@ private const val BLUSH_DARKEN = 0.85f
  *       else -> Alert.CALM.color
  *   }
  */
-fun backgroundFor(expression: Expression): Color = when (expression) {
+fun backgroundFor(expression: Expression): Color =
+    if (PER_EXPRESSION_COLORS) expressionColor(expression) else FACE_BACKGROUND
+
+/** One steady background colour for every expression (Steph: "stick with the orange"). */
+val FACE_BACKGROUND = Color(0xFFFFAE55)
+
+/** Waking up: green, blending into the orange as the face becomes active ("hey, I'm active"). */
+val WAKE_BACKGROUND = Color(0xFFB4FFA9)
+
+/** Resting / standby (eyes closed after a quiet while): blue. */
+val SLEEP_BACKGROUND = Color(0xFF9FD3FF)
+
+/** How long the background takes to blend from one colour to the next. */
+const val BACKGROUND_BLEND_MS = 1_200
+
+/** The screen's background right now: green while waking up, blue while resting, else orange. */
+fun screenBackground(expression: Expression, waking: Boolean): Color = when {
+    waking -> WAKE_BACKGROUND
+    expression == Expression.RESTFUL -> SLEEP_BACKGROUND
+    else -> backgroundFor(expression)
+}
+
+/** Set true to go back to a different background per expression (the colours below). */
+const val PER_EXPRESSION_COLORS = false
+
+private fun expressionColor(expression: Expression): Color = when (expression) {
     Expression.CHEEKY -> Color(0xFFFFCAF5)
     Expression.HAPPY -> Color(0xFFFFAE55)
     Expression.INQUISITIVE -> Color(0xFFB4FFA9)
@@ -74,10 +111,11 @@ fun blushLinesFallbackFor(background: Color): Color {
 }
 
 /** Blush: the background's hue, more saturated and a bit darker, so it reads as colour, not grey. */
-fun blushFor(background: Color): Color {
+fun blushFor(background: Color, complimentBoost: Float = 0f): Color {
     val hsv = FloatArray(3)
     AndroidColor.colorToHSV(background.toArgb(), hsv)
     hsv[1] = (hsv[1] + BLUSH_EXTRA_SATURATION).coerceAtMost(1f)
     hsv[2] = hsv[2] * BLUSH_DARKEN
-    return Color(AndroidColor.HSVToColor(hsv)).copy(alpha = BLUSH_ALPHA)
+    val alpha = (BLUSH_ALPHA + complimentBoost * BLUSH_COMPLIMENT_EXTRA).coerceAtMost(0.95f)
+    return Color(AndroidColor.HSVToColor(hsv)).copy(alpha = alpha)
 }

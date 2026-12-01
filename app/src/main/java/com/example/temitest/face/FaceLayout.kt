@@ -15,7 +15,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Constraints
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** How a part is coloured: line art as drawn, or tinted/faded for blush, marks and freckles. */
@@ -59,22 +58,10 @@ private fun browCenterY(parts: ExpressionParts, side: Side, extraLift: Float = 0
     return brow to (minOf(onLine, clearOfEye) - parts.browLift - extraLift)
 }
 
-/** Where the mole goes: a fixed spot by the eye, or just above the end of the current mouth that has room. */
-private fun moleSpot(spot: MoleSpot, parts: ExpressionParts, mouthY: Float): Spot = when (spot) {
+/** Where the mole goes: a fixed spot (it never moves once customized). */
+private fun moleSpot(spot: MoleSpot): Spot = when (spot) {
     MoleSpot.BY_EYE -> MOLE_BY_EYE
-    MoleSpot.BY_MOUTH -> {
-        val mouth = FACE_PLACEMENT.getValue(LayerType.MOUTH)
-        val res = parts.mouth?.let { FaceAssets.single(LayerType.MOUTH, it.name) }
-        val halfWidth = res?.let { FaceAssets.artSize(it).first / ART_UNITS_PER_FACE_WIDTH / 2 } ?: 0.1f
-        val offset = parts.mouth?.offset ?: 0f
-        val center = mouth.x + offset * MOUTH_MAX_OFFSET
-        // Beside the left corner, or the right one when the mouth has slid left (room there),
-        // pushed out toward the cheek and never near the centre line.
-        val side = if (offset < 0f) 1f else -1f
-        val corner = center + side * halfWidth
-        val outFromMiddle = maxOf(abs(corner - 0.5f) + MOLE_BY_MOUTH_DX * E_X, MOLE_MIN_FROM_CENTER_E * E_X)
-        Spot(0.5f + side * outFromMiddle, mouthY + MOLE_BY_MOUTH_DY * E_Y)
-    }
+    MoleSpot.BY_MOUTH -> MOLE_BY_MOUTH
 }
 
 /** How far the face is moved down to centre line 1 → just below the mouth in the box. */
@@ -170,7 +157,7 @@ internal fun sprites(parts: ExpressionParts, identity: FaceIdentity, gaze: Gaze,
             }
             LayerType.CRINKLES -> paired(layer, parts.crinkles)
             LayerType.MOLE -> identity.mole?.let { name ->
-                FaceAssets.single(layer, name)?.let { res -> add(Sprite(res, moleSpot(identity.moleSpot, parts, mouthY))) }
+                FaceAssets.single(layer, name)?.let { res -> add(Sprite(res, moleSpot(identity.moleSpot))) }
             }
             LayerType.BROWS -> for (side in Side.entries) {
                 // A gap above the eyes; lifted a little more while yawning.
@@ -202,7 +189,7 @@ internal fun sprites(parts: ExpressionParts, identity: FaceIdentity, gaze: Gaze,
 
 /** One part, centred on its spot and sized at the shared art scale (ART_UNITS_PER_FACE_WIDTH). */
 @Composable
-internal fun PartImage(sprite: Sprite, blush: Color, background: Color) {
+internal fun PartImage(sprite: Sprite, blush: Color, background: Color, blushAmount: Float = 1f, linesAmount: Float = 1f) {
     // Freckles and blush lines: Overlay blend with the background on Android 10+, a darker tint below that.
     val blended = sprite.ink == Ink.FRECKLES || sprite.ink == Ink.BLUSH_LINES
     val overlay = blended && Build.VERSION.SDK_INT >= 29
@@ -220,8 +207,8 @@ internal fun PartImage(sprite: Sprite, blush: Color, background: Color) {
         },
         alpha = when (sprite.ink) {
             Ink.LINE -> 1f
-            Ink.BLUSH -> blush.alpha
-            Ink.BLUSH_LINES -> if (overlay) BLUSH_LINES_ALPHA else BLUSH_LINES_FALLBACK_ALPHA
+            Ink.BLUSH -> blush.alpha * blushAmount   // fades in/out (FaceView)
+            Ink.BLUSH_LINES -> (if (overlay) BLUSH_LINES_ALPHA else BLUSH_LINES_FALLBACK_ALPHA) * linesAmount
             Ink.FRECKLES -> if (overlay) FRECKLES_ALPHA else FRECKLES_FALLBACK_ALPHA
         },
         modifier = Modifier

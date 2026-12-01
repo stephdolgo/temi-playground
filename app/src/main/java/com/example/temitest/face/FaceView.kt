@@ -1,5 +1,10 @@
 package com.example.temitest.face
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.OutlinedTextField
 import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
@@ -9,6 +14,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -23,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -55,7 +64,10 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /** True enables the hidden debug panel (long-press the top-right corner): every expression + Yawn. */
-const val SHOW_TEST_BUTTONS = false
+const val SHOW_TEST_BUTTONS = true
+
+/** Show the little listening dot (top-left) while tuning speech; set false to hide it. */
+const val SHOW_LISTENING_DOT = true
 
 /** Yawn: how much the mouth grows (vertically; a third of that sideways) and how far the brows lift. */
 internal const val YAWN_MOUTH_SCALE = 1.4f
@@ -99,6 +111,14 @@ fun FaceView(
     showGuides: Boolean = false,
     /** Bump to play FaceState.WAKE_BLINKS slow blinks (the wake-up sequence). */
     blinkRequest: Int = 0,
+    /** Compliment blush boost, 0–1 (FaceState.blushBoost). */
+    blushBoost: Float = 0f,
+    /** Debug overlay text (what was heard, its score, the mood). Null hides it. */
+    debugText: String? = null,
+    /** Background listening: true = mic open, false = closed, null = no listening here (temi). */
+    listening: Boolean? = null,
+    /** Mic loudness 0–1 while listening (the dot grows with it). */
+    micLevel: Float = 0f,
 ) {
     val hasOpenEye = listOfNotNull(parts.eyeLeft, parts.eyeRight).any { !FaceAssets.isClosedEye(it) }
     var blinking by remember { mutableStateOf(false) }
@@ -165,7 +185,14 @@ fun FaceView(
         }
     }
 
-    val blush = blushFor(background)
+    // Blush and blush lines fade in and out instead of popping, and don't flash for brief faces.
+    val (blushName, blushAmount) = rememberFade(shownParts.blush)
+    val (linesName, linesAmount) = rememberFade(shownParts.blushLines)
+    val drawnParts = shownParts.copy(blush = blushName, blushLines = linesName)
+
+    // Background changes (waking green → orange, resting blue) blend smoothly instead of jumping.
+    val background by animateColorAsState(background, tween(BACKGROUND_BLEND_MS), label = "background")
+    val blush = blushFor(background, blushBoost)
     var debugOpen by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
@@ -183,7 +210,9 @@ fun FaceView(
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .background(background),
         ) {
-            sprites(shownParts, identity, glance ?: gaze, blinking, yawn.value).forEach { PartImage(it, blush, background) }
+            sprites(drawnParts, identity, glance ?: gaze, blinking, yawn.value).forEach {
+                PartImage(it, blush, background, blushAmount, linesAmount)
+            }
             if (showGuides) {
                 Canvas(Modifier.matchParentSize()) {
                     guidelineYs().forEach { y ->
@@ -194,6 +223,25 @@ fun FaceView(
         }
         if (controls != null) {
             BottomBar(controls, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
+        }
+        if (SHOW_LISTENING_DOT && listening != null) {
+            ListeningDot(
+                listening,
+                micLevel,
+                Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 32.dp, top = 24.dp),
+            )
+        }
+        if (debugText != null) {
+            Text(
+                debugText,
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 16.dp, top = 64.dp, end = 16.dp, bottom = 16.dp) // below the listening dot
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+            )
         }
         if (debug != null && SHOW_TEST_BUTTONS) {
             // Long-press the top-right corner to open the debug panel.
@@ -220,6 +268,10 @@ data class FaceControls(
 data class DebugActions(
     val onPickExpression: (Expression) -> Unit = {},
     val onYawn: () -> Unit = {},
+    /** Run a typed sentence through the conversation pipeline, as if it had been heard. */
+    val onSay: (String) -> Unit = {},
+    val overlayOn: Boolean = false,
+    val onToggleOverlay: () -> Unit = {},
 )
 
 private val BarColor = Color.Black.copy(alpha = 0.3f)
@@ -235,15 +287,21 @@ private fun SmallButton(text: String, color: Color = BarColor, onClick: () -> Un
 
 @Composable
 private fun BottomBar(controls: FaceControls, modifier: Modifier = Modifier) {
-    // Customize bottom-left with a margin; "mimic me" + switch centred on the same line.
-    Box(modifier.padding(start = 32.dp, end = 32.dp, bottom = 32.dp)) {
+    // Customize bottom-left; "mimic me" + switch at the far right.
+    // safeDrawing keeps the bar clear of the phone's navigation/status bars (temi has none).
+    Box(modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 32.dp, end = 32.dp, bottom = 32.dp)) {
         Box(Modifier.align(Alignment.CenterStart)) { SmallButton("Customize", onClick = controls.onCustomize) }
-        MimicSwitch(
-            on = controls.mimicOn && controls.mimicAvailable,
-            enabled = controls.mimicAvailable,
-            onToggle = controls.onToggleMimic,
-            modifier = Modifier.align(Alignment.Center),
-        )
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            MimicSwitch(
+                on = controls.mimicOn && controls.mimicAvailable,
+                enabled = controls.mimicAvailable,
+                onToggle = controls.onToggleMimic,
+            )
+        }
     }
 }
 
@@ -285,6 +343,51 @@ private fun MimicSwitch(on: Boolean, enabled: Boolean, onToggle: () -> Unit, mod
     }
 }
 
+/**
+ * Fading for blush: returns the blush to draw and how visible it is (0–1). A new blush waits
+ * BLUSH_APPEAR_DELAY_MS (so a face that only flashes by doesn't blush), then fades in; when it
+ * goes away it lingers BLUSH_LINGER_MS, then fades out. Switching blush styles fades the old one
+ * out before the new one fades in.
+ */
+@Composable
+private fun rememberFade(target: String?): Pair<String?, Float> {
+    var shown by remember { mutableStateOf(target) }
+    val amount = remember { Animatable(if (target != null) 1f else 0f) }
+    LaunchedEffect(target) {
+        if (target == shown) {
+            if (target != null) amount.animateTo(1f, tween(BLUSH_FADE_IN_MS))
+            return@LaunchedEffect
+        }
+        if (shown != null && amount.value > 0f) {
+            delay(BLUSH_LINGER_MS)
+            amount.animateTo(0f, tween(BLUSH_FADE_OUT_MS))
+        }
+        shown = target
+        if (target != null) {
+            delay(BLUSH_APPEAR_DELAY_MS)
+            amount.animateTo(1f, tween(BLUSH_FADE_IN_MS))
+        }
+    }
+    return shown to amount.value
+}
+
+/**
+ * A small dot that shows whether temi is listening: green and growing with your voice while the
+ * mic is open, grey while it isn't (between sentences, or when listening has stopped).
+ */
+@Composable
+private fun ListeningDot(listening: Boolean, level: Float, modifier: Modifier = Modifier) {
+    val size = if (listening) 10.dp + 14.dp * level else 10.dp
+    Box(modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(size)
+                .clip(RoundedCornerShape(50))
+                .background(if (listening) MimicOnColor else Color(0xFF9E9E9E).copy(alpha = 0.6f)),
+        )
+    }
+}
+
 /** Test-only: every expression and a yawn, on demand. Off unless SHOW_TEST_BUTTONS is true. */
 @Composable
 private fun DebugPanel(debug: DebugActions, onClose: () -> Unit, modifier: Modifier = Modifier) {
@@ -300,7 +403,22 @@ private fun DebugPanel(debug: DebugActions, onClose: () -> Unit, modifier: Modif
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallButton("Yawn", BarOnColor, debug.onYawn)
+            SmallButton(if (debug.overlayOn) "Overlay: on" else "Overlay: off", BarOnColor, debug.onToggleOverlay)
             SmallButton("Close", BarOnColor, onClose)
+        }
+        // Type a sentence and run it through the same pipeline as speech (for when the mic is flaky).
+        var typed by remember { mutableStateOf("") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { typed = it },
+                placeholder = { Text("say something to temi…") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { debug.onSay(typed); typed = "" }),
+                modifier = Modifier.width(520.dp),
+            )
+            SmallButton("Say", BarOnColor) { debug.onSay(typed); typed = "" }
         }
     }
 }

@@ -25,7 +25,8 @@ import com.example.temitest.face.Mimic
 import com.example.temitest.face.Behavior
 import com.example.temitest.face.DebugActions
 import com.example.temitest.face.FaceControls
-import com.example.temitest.face.reactionFor
+import com.example.temitest.face.Conversation
+import com.example.temitest.face.Sentiment
 import com.example.temitest.face.SAMPLE_A_BACKGROUND
 import com.example.temitest.face.SAMPLE_A_IDENTITY
 import com.example.temitest.face.SAMPLE_A_PARTS
@@ -33,6 +34,7 @@ import com.example.temitest.face.SAMPLE_B_BACKGROUND
 import com.example.temitest.face.SAMPLE_B_IDENTITY
 import com.example.temitest.face.SAMPLE_B_PARTS
 import com.example.temitest.face.backgroundFor
+import com.example.temitest.face.screenBackground
 import com.example.temitest.robot.CameraBridge
 import com.example.temitest.robot.FollowStatus
 import com.example.temitest.robot.Look
@@ -72,8 +74,12 @@ class MainActivity : ComponentActivity(), RobotEvents {
     private val handler = Handler(Looper.getMainLooper())
     private val fallBackToCamera = Runnable {
         Log.d(TAG, "No temi after $TEMI_WAIT_MS ms, using the camera")
+        noTemiHere = true
         startCamera()
     }
+
+    /** Once we know this device isn't a temi, skip the temi wait when the app comes back. */
+    private var noTemiHere = false
 
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) useBridge(camera) else onPermissionDenied("camera")
@@ -103,6 +109,8 @@ class MainActivity : ComponentActivity(), RobotEvents {
             ?.let { name -> runCatching { Expression.valueOf(name.uppercase()) }.getOrNull() }
         if (startExpression != null) face.show(startExpression)
         else if (savedInstanceState == null && sample == null) face.wakeUp() // rest → yawn → blinks → react
+        // Test only: show the debug overlay from the start, e.g. --ez overlay true
+        if (intent.getBooleanExtra("overlay", false)) overlayOn = true
         // Test only: hold an eye style on both eyes, e.g. --es eyes closeddown
         intent.getStringExtra("eyes")?.let { face.eyesOverride = it to it }
         setContent {
@@ -115,11 +123,15 @@ class MainActivity : ComponentActivity(), RobotEvents {
                 FaceView(
                     parts = face.parts,
                     identity = face.identity,
-                    background = backgroundFor(face.expression),
+                    background = screenBackground(face.expression, face.waking), // green waking, blue resting, else orange
                     gaze = face.gaze,
                     idle = face.isIdle,
                     yawning = face.yawning,
                     blinkRequest = face.blinkRequest,
+                    blushBoost = face.blushBoost,
+                    debugText = debugText(),
+                    listening = if (usingCamera) micActive else null,
+                    micLevel = micLevel,
                     showGuides = guides,
                     onExit = { exitApp() },
                     controls = FaceControls(
@@ -131,6 +143,9 @@ class MainActivity : ComponentActivity(), RobotEvents {
                     debug = DebugActions(
                         onPickExpression = { face.show(it) }, // stays until the next robot event
                         onYawn = { face.yawn() },
+                        onSay = { if (it.isNotBlank()) onHeard(it) },
+                        overlayOn = overlayOn,
+                        onToggleOverlay = { overlayOn = !overlayOn },
                     ),
                 )
                 if (customizing) {
@@ -149,12 +164,23 @@ class MainActivity : ComponentActivity(), RobotEvents {
         }
     }
 
+    /**
+     * Test only: say something to the running app, as if it had been heard, e.g.
+     *   adb shell am start -n com.example.temitest/.MainActivity -f 0x20000000 --es say "I love you"
+     * (0x20000000 = single top, so it goes to the open app instead of starting a new one.)
+     */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("say")?.let { onHeard(it) }
+        if (intent.hasExtra("overlay")) overlayOn = intent.getBooleanExtra("overlay", false)
+    }
+
     override fun onStart() {
         super.onStart()
         when (intent.getStringExtra("bridge") ?: FORCE_BRIDGE) {
             "camera" -> startCamera()
             "temi" -> useBridge(temi)
-            else -> {
+            else -> if (noTemiHere) startCamera() else {
                 useBridge(temi)
                 handler.postDelayed(fallBackToCamera, TEMI_WAIT_MS)
             }
@@ -277,19 +303,62 @@ class MainActivity : ComponentActivity(), RobotEvents {
     /** Blank means the robot didn't catch anything. Known words trigger a reaction (ReactionRules.kt). */
     override fun onHeard(text: String) {
         Log.d(TAG, "Heard: \"$text\"")
-        val reaction = reactionFor(text)
-        when {
-            text.isBlank() -> face.show(Expression.UNSURE, holdMs = 3000)
-            reaction?.yawn == true -> {
-                Log.d(TAG, "Reaction: yawn")
-                face.yawn()
-            }
-            reaction != null -> {
-                Log.d(TAG, "Reaction: ${reaction.expression}")
-                face.show(reaction.expression, reaction.holdMs, reaction.mouth)
-            }
-            else -> face.show(Expression.NERDY, holdMs = 2000) // "thinking"
+        livePartial = ""
+        if (text.isBlank()) {
+            face.show(Expression.UNSURE, holdMs = 3000)
+            return
         }
+        // Keyword overrides, conversation cues, and sentiment → mood (see face/Conversation.kt).
+        val heard = conversation.analyze(text)
+        Log.d(TAG, "Conversation: cue=${heard.cue} face=${heard.expression} compound=%.2f arousal=%.2f compliment=${heard.compliment}"
+            .format(heard.score.compound, heard.score.arousal))
+        face.hear(heard)
+    }
+
+    /** Someone is mid-sentence: look attentive (curious face; the eyes already follow them). */
+    override fun onHearing(partial: String) {
+        livePartial = partial
+        if (!mimicOn) face.attentive()
+    }
+
+    // ---------- Listening indicator ----------
+
+    /** Mic open (background listening), its loudness 0–1, and the words heard so far (overlay). */
+    private var micActive by mutableStateOf(false)
+    private var micLevel by mutableStateOf(0f)
+    private var livePartial by mutableStateOf("")
+
+    override fun onMicActive(active: Boolean) {
+        micActive = active
+        if (!active) micLevel = 0f
+    }
+
+    override fun onMicLevel(rmsDb: Float) {
+        micLevel = ((rmsDb + 2f) / 12f).coerceIn(0f, 1f) // about -2 dB (silent) … 10 dB (loud)
+    }
+
+    /** Sentiment word list (VADER, ~7,500 words) from assets, loaded once. */
+    private val conversation by lazy { Conversation(Sentiment.load(assets.open("vader_lexicon.txt"))) }
+
+    /** Debug overlay (toggled in the hidden debug panel): last heard, its score, the mood. */
+    private var overlayOn by mutableStateOf(false)
+
+    private fun debugText(): String? {
+        if (!overlayOn) return null
+        val h = face.lastHeard
+        val heard = h?.let {
+            "heard: \"${it.text}\"\n" + "score %+.2f  arousal %.2f  cue %s%s".format(
+                it.score.compound, it.score.arousal, it.cue.name.lowercase(), if (it.compliment) "  (compliment)" else "")
+        } ?: "heard: —"
+        val mic = when {
+            bridge !== camera -> "mic: (temi)"
+            !micActive -> "mic: not listening"
+            else -> "mic: listening, level %.0f%%".format(micLevel * 100)
+        }
+        val hearing = if (livePartial.isNotBlank()) "\nhearing: \"$livePartial\"" else ""
+        // Format only the mood line: the other parts may contain "%" (heard text, mic level).
+        val moodLine = "mood: valence %+.2f  arousal %.2f\nface: %s".format(face.moodValence, face.moodArousal, face.expression.label)
+        return "$mic$hearing\n$heard\n$moodLine"
     }
 
     override fun onUnderstood(action: String?) {

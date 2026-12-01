@@ -74,19 +74,15 @@ val FACE_PLACEMENT: Map<LayerType, Spot> = mapOf(
 
 /**
  * Where the mole can go (picked in Customize > Sprinkles). Add more entries to add spots.
- * BY_EYE is a fixed spot; BY_MOUTH follows the mouth (see FaceLayout.kt), because some mouths
- * slide sideways.
+ * Both are fixed spots: once customized, the mole stays put whatever the expression or mouth.
  */
 enum class MoleSpot(val label: String) { BY_EYE("by eye"), BY_MOUTH("by mouth") }
 
 /** By the eye: just off the right eye's outer-lower corner, on the top edge of the blush. */
 val MOLE_BY_EYE = Spot((1f - EYE_X) + 0.56f * E_X, lineY(0.10f))
 
-/** By the mouth: beside a mouth corner toward the cheek, this far out from the corner and up (in E)… */
-const val MOLE_BY_MOUTH_DX = 0.10f
-const val MOLE_BY_MOUTH_DY = -0.12f
-/** …but never closer than this to the face's centre line (no moles in the middle of the face). */
-const val MOLE_MIN_FROM_CENTER_E = 0.65f
+/** By the mouth: out on the left cheek, level with the mouth line, clear of even the widest or most slid mouth. */
+val MOLE_BY_MOUTH = Spot(0.5f - 0.85f * E_X, lineY(0.70f))
 
 /** Blush spots by style: the circle sits centred under the eye (with the freckles); others use FACE_PLACEMENT. */
 val BLUSH_SPOTS: Map<String, Spot> = mapOf(

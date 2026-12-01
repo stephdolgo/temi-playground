@@ -84,18 +84,3 @@ val EXPRESSION_PARTS: Map<Expression, ExpressionParts> = mapOf(
         mouth = Mouth("grumpy"), blush = "oval",
     ),
 )
-
-/**
- * Placeholder for a future "feelings" mode: something decides how temi feels, and the face
- * follows from that one value via [expressionFor]. Nothing uses this yet.
- */
-enum class Mood { CALM, PLAYFUL, JOYFUL, CURIOUS, FOCUSED, STARTLED, CONFUSED }
-
-fun expressionFor(mood: Mood): Expression = when (mood) {
-    Mood.CALM, Mood.PLAYFUL -> Expression.CHEEKY
-    Mood.JOYFUL -> Expression.HAPPY
-    Mood.CURIOUS -> Expression.INQUISITIVE
-    Mood.FOCUSED -> Expression.NERDY
-    Mood.STARTLED -> Expression.SURPRISE
-    Mood.CONFUSED -> Expression.UNSURE
-}

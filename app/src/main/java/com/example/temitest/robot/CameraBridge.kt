@@ -192,11 +192,60 @@ class CameraBridge(private val activity: ComponentActivity) : RobotBridge {
         }
         // One recognizer, reused: creating a new one each time makes the service report "busy".
         val r = recognizer ?: createRecognizer().also { recognizer = it }
+        earlyHeard = null
+        lastPartial = ""
         r.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true) // so temi can look attentive mid-sentence
+                // Decide a sentence is over after a shorter pause than the default (~1.5–2 s).
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, END_OF_SPEECH_SILENCE_MS)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, END_OF_SPEECH_SILENCE_MS)
         )
+        // Watchdog: some recognizers wait forever on a silent mic; restart if nothing comes back.
+        listenHandler.removeCallbacks(stuck)
+        listenHandler.postDelayed(stuck, STUCK_AFTER_MS)
     }
+
+    // Mic loudness per listening round, logged so "can it hear me?" has an answer in Logcat.
+    private var roundMaxDb = -100f
+    private var roundSumDb = 0f
+    private var roundSamples = 0
+
+    private fun logRoundLevel(end: String) {
+        if (roundSamples > 0) {
+            Log.d(TAG, "Mic level this round: max %.1f dB, avg %.1f dB (%d samples), ended with %s"
+                .format(roundMaxDb, roundSumDb / roundSamples, roundSamples, end))
+        } else {
+            Log.d(TAG, "Mic level this round: no level reported, ended with $end")
+        }
+        roundMaxDb = -100f
+        roundSumDb = 0f
+        roundSamples = 0
+    }
+
+    private val stuck = Runnable {
+        Log.w(TAG, "Listening got stuck (no result in ${STUCK_AFTER_MS / 1000} s), restarting")
+        recognizer?.destroy()
+        recognizer = null
+        events?.onMicActive(false)
+        scheduleNext(RESTART_MS)
+    }
+
+    // React early: when the partial words stop changing for STABLE_PARTIAL_MS, treat them as the
+    // sentence (the final result can lag). The final result is then skipped if it says the same.
+    private var lastPartial = ""
+    private var earlyHeard: String? = null
+    private val stablePartial = Runnable {
+        if (lastPartial.isNotBlank() && earlyHeard == null) {
+            earlyHeard = lastPartial
+            Log.d(TAG, "Heard (early): \"$lastPartial\"")
+            events?.onHeard(lastPartial)
+        }
+    }
+
+    private fun same(a: String, b: String) =
+        a.lowercase().filter { it.isLetterOrDigit() } == b.lowercase().filter { it.isLetterOrDigit() }
 
     private fun createRecognizer(): SpeechRecognizer {
         val onDevice = Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
@@ -205,16 +254,24 @@ class CameraBridge(private val activity: ComponentActivity) : RobotBridge {
         else SpeechRecognizer.createSpeechRecognizer(activity)
         r.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
+                logRoundLevel("result")
+                listenHandler.removeCallbacks(stuck)
+                listenHandler.removeCallbacks(stablePartial)
+                this@CameraBridge.events?.onMicActive(false)
                 val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (heard.isNotBlank()) {
-                    Log.d(TAG, "Heard: \"$heard\"")
-                    this@CameraBridge.events?.onHeard(heard)
+                val early = earlyHeard
+                if (heard.isNotBlank() && (early == null || !same(early, heard))) {
+                    this@CameraBridge.events?.onHeard(heard) // logged as "Heard:" by the app
                 }
                 backoffMs = MIN_BACKOFF_MS
                 scheduleNext(RESTART_MS)
             }
 
             override fun onError(error: Int) {
+                logRoundLevel("error $error")
+                listenHandler.removeCallbacks(stuck)
+                listenHandler.removeCallbacks(stablePartial)
+                this@CameraBridge.events?.onMicActive(false)
                 when (error) {
                     // Nothing said / timed out: normal while listening in the background.
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> scheduleNext(RESTART_MS)
@@ -236,12 +293,31 @@ class CameraBridge(private val activity: ComponentActivity) : RobotBridge {
                 }
             }
 
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onReadyForSpeech(params: Bundle?) {
+                this@CameraBridge.events?.onMicActive(true)
+            }
+            override fun onBeginningOfSpeech() {
+                this@CameraBridge.events?.onHearing("")
+            }
+            override fun onRmsChanged(rmsdB: Float) {
+                roundMaxDb = maxOf(roundMaxDb, rmsdB)
+                roundSumDb += rmsdB
+                roundSamples++
+                this@CameraBridge.events?.onMicLevel(rmsdB)
+            }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
-            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                if (partial.isNotBlank()) {
+                    this@CameraBridge.events?.onHearing(partial)
+                    if (partial != lastPartial) {
+                        lastPartial = partial
+                        listenHandler.removeCallbacks(stablePartial)
+                        listenHandler.postDelayed(stablePartial, STABLE_PARTIAL_MS)
+                    }
+                }
+            }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         return r
@@ -250,6 +326,8 @@ class CameraBridge(private val activity: ComponentActivity) : RobotBridge {
     override fun stop() {
         keepListening = false
         listenHandler.removeCallbacks(listenAgain)
+        listenHandler.removeCallbacks(stuck)
+        listenHandler.removeCallbacks(stablePartial)
         recognizer?.destroy()
         recognizer = null
         provider?.unbindAll()
@@ -273,7 +351,10 @@ class CameraBridge(private val activity: ComponentActivity) : RobotBridge {
         const val MIRROR = false
         const val SIDE = 0.12f  // look to a side when the face is this far from the middle…
         const val BACK = 0.08f  // …and back to centre once it's within this
-        const val RESTART_MS = 300L       // pause between phrases
+        const val RESTART_MS = 100L       // pause between phrases (short, to catch back-to-back sentences)
+        const val END_OF_SPEECH_SILENCE_MS = 700L // a pause this long ends the sentence
+        const val STABLE_PARTIAL_MS = 1_500L      // partial words unchanged this long: react already (only when the final result lags)
+        const val STUCK_AFTER_MS = 12_000L        // no result or error this long: restart listening
         const val MIN_BACKOFF_MS = 1_000L // after an error, wait this long, doubling…
         const val MAX_BACKOFF_MS = 8_000L // …up to this
     }
