@@ -82,6 +82,10 @@ internal const val BLINK_EVERY_MAX_MS = 7_000L
 /** A wink lasts this long, then the eye opens again. */
 internal const val WINK_MS = 400L
 
+/** While chirping, the mouth bobs this much wider / taller on each syllable. */
+internal const val TALK_MOUTH_SCALE_X = 0.06f
+internal const val TALK_MOUTH_SCALE_Y = 0.28f
+
 /** The closed-eye style used for blinks. Without it, open eyes are squashed instead. */
 internal const val BLINK_EYE_STYLE = "closeddown"
 
@@ -111,6 +115,8 @@ fun FaceView(
     showGuides: Boolean = false,
     /** Bump to play FaceState.WAKE_BLINKS slow blinks (the wake-up sequence). */
     blinkRequest: Int = 0,
+    /** Bumped once per chirp syllable while temi babbles a reply: the mouth bobs open with each. */
+    talkPulse: Int = 0,
     /** Compliment blush boost, 0–1 (FaceState.blushBoost). */
     blushBoost: Float = 0f,
     /** Debug overlay text (what was heard, its score, the mood). Null hides it. */
@@ -185,6 +191,14 @@ fun FaceView(
         }
     }
 
+    // Each chirp syllable bobs the mouth open and closed.
+    val talk = remember { Animatable(0f) }
+    LaunchedEffect(talkPulse) {
+        if (talkPulse == 0) return@LaunchedEffect
+        talk.animateTo(1f, tween(35))
+        talk.animateTo(0f, tween(70))
+    }
+
     // Blush and blush lines fade in and out instead of popping, and don't flash for brief faces.
     val (blushName, blushAmount) = rememberFade(shownParts.blush)
     val (linesName, linesAmount) = rememberFade(shownParts.blushLines)
@@ -210,7 +224,7 @@ fun FaceView(
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .background(background),
         ) {
-            sprites(drawnParts, identity, glance ?: gaze, blinking, yawn.value).forEach {
+            sprites(drawnParts, identity, glance ?: gaze, blinking, yawn.value, talk.value).forEach {
                 PartImage(it, blush, background, blushAmount, linesAmount)
             }
             if (showGuides) {

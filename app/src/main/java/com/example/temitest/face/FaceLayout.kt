@@ -83,7 +83,7 @@ internal fun guidelineYs(): List<Float> =
  * mouth is centred in the box, so the face doesn't move when the expression or hair changes.
  * With glasses, the hair moves up to clear the frames.
  */
-internal fun sprites(parts: ExpressionParts, identity: FaceIdentity, gaze: Gaze, blinking: Boolean, yawn: Float): List<Sprite> {
+internal fun sprites(parts: ExpressionParts, identity: FaceIdentity, gaze: Gaze, blinking: Boolean, yawn: Float, talk: Float = 0f): List<Sprite> {
     val hairSpot = FACE_PLACEMENT.getValue(LayerType.HAIR)
     val hairRes = identity.hair?.let { FaceAssets.single(LayerType.HAIR, it) }
     val hairHeight = hairRes?.let { heightOf(it, hairSpot.scale) } ?: 0f
@@ -174,11 +174,11 @@ internal fun sprites(parts: ExpressionParts, identity: FaceIdentity, gaze: Gaze,
             LayerType.NOSE -> single(layer, identity.nose)
             LayerType.MOUTH -> parts.mouth?.let {
                 single(layer, it.name, Spot(mouthSpot.x + it.offset * MOUTH_MAX_OFFSET, mouthY))
-                // Yawning stretches the mouth open, mostly vertically.
-                if (yawn > 0f && isNotEmpty()) {
+                // Yawning stretches the mouth open, mostly vertically; chirping ("talking") bobs it a little.
+                if ((yawn > 0f || talk > 0f) && isNotEmpty()) {
                     this[lastIndex] = this[lastIndex].copy(
-                        scaleX = 1f + (YAWN_MOUTH_SCALE - 1f) * 0.3f * yawn,
-                        scaleY = 1f + (YAWN_MOUTH_SCALE - 1f) * yawn,
+                        scaleX = 1f + (YAWN_MOUTH_SCALE - 1f) * 0.3f * yawn + TALK_MOUTH_SCALE_X * talk,
+                        scaleY = 1f + (YAWN_MOUTH_SCALE - 1f) * yawn + TALK_MOUTH_SCALE_Y * talk,
                     )
                 }
             }

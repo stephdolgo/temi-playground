@@ -210,6 +210,12 @@ class FaceState(
         handler.postDelayed(eyesBack, ms)
     }
 
+    /** Bumped once per chirp syllable (FaceView bobs the mouth). */
+    var talkPulse by mutableStateOf(0)
+        private set
+
+    fun syllable() = handler.post { talkPulse++ }
+
     /** Someone is talking: look attentive until they finish (refreshed by each partial result). */
     fun attentive() = show(Expression.INQUISITIVE, ATTENTIVE_HOLD_MS)
 

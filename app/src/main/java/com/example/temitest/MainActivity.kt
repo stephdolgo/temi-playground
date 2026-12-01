@@ -26,6 +26,10 @@ import com.example.temitest.face.Behavior
 import com.example.temitest.face.DebugActions
 import com.example.temitest.face.FaceControls
 import com.example.temitest.face.Conversation
+import com.example.temitest.face.Request
+import com.example.temitest.sound.BabblePlayer
+import com.example.temitest.sound.BabbleSynth
+import com.example.temitest.sound.Voice
 import com.example.temitest.face.Sentiment
 import com.example.temitest.face.SAMPLE_A_BACKGROUND
 import com.example.temitest.face.SAMPLE_A_IDENTITY
@@ -128,6 +132,7 @@ class MainActivity : ComponentActivity(), RobotEvents {
                     idle = face.isIdle,
                     yawning = face.yawning,
                     blinkRequest = face.blinkRequest,
+                    talkPulse = face.talkPulse,
                     blushBoost = face.blushBoost,
                     debugText = debugText(),
                     listening = if (usingCamera) micActive else null,
@@ -188,6 +193,7 @@ class MainActivity : ComponentActivity(), RobotEvents {
     }
 
     override fun onStop() {
+        babble.stop()
         handler.removeCallbacks(fallBackToCamera)
         bridge?.stop()
         bridge = null
@@ -313,6 +319,52 @@ class MainActivity : ComponentActivity(), RobotEvents {
         Log.d(TAG, "Conversation: cue=${heard.cue} face=${heard.expression} compound=%.2f arousal=%.2f compliment=${heard.compliment}"
             .format(heard.score.compound, heard.score.arousal))
         face.hear(heard)
+        if (BABBLE_REPLIES) reply(heard)
+    }
+
+    // ---------- Chirpy replies ----------
+
+    private val babble = BabblePlayer()
+
+    /** Reply to what was heard with a little babble of chirps, in a voice that fits the reaction. */
+    private fun reply(heard: Conversation.Heard) {
+        val voice = voiceFor(heard)
+        val syllables = when (heard.request) {
+            null -> BabbleSynth.syllablesFor(heard.text)
+            Request.Yawn -> return               // the yawn is the answer
+            else -> 2                            // "ok!" before doing what was asked
+        }
+        handler.postDelayed({
+            bridge?.setListening(false)          // don't hear our own chirps
+            babble.play(syllables, voice, onSyllable = { face.syllable() }) {
+                if (usingCamera) handler.postDelayed({ bridge?.setListening(true) }, LISTEN_AFTER_BABBLE_MS)
+            }
+        }, REPLY_DELAY_MS)
+    }
+
+    private fun voiceFor(heard: Conversation.Heard): Voice {
+        when (val r = heard.request) {
+            Request.Sleep -> return Voice.SLEEPY
+            is Request.ShowFace -> return voiceForFace(r.expression, heard.score.arousal)
+            null -> Unit
+            else -> return Voice.HAPPY
+        }
+        return when (heard.cue) {
+            Conversation.Cue.QUESTION -> Voice.QUESTION
+            Conversation.Cue.LAUGH -> Voice.EXCITED
+            Conversation.Cue.GREETING -> Voice.HAPPY
+            else -> voiceForFace(heard.expression, heard.score.arousal)
+        }
+    }
+
+    private fun voiceForFace(expression: Expression?, arousal: Float): Voice = when (expression) {
+        Expression.HAPPY, Expression.CHEEKY -> if (arousal > 0.55f) Voice.EXCITED else Voice.HAPPY
+        Expression.SURPRISE -> Voice.SURPRISED
+        Expression.POUTY -> Voice.SULKY
+        Expression.UNSURE -> Voice.UNSURE
+        Expression.INQUISITIVE -> Voice.QUESTION
+        Expression.RESTFUL -> Voice.SLEEPY
+        else -> Voice.NEUTRAL
     }
 
     /** Someone is mid-sentence: look attentive (curious face; the eyes already follow them). */
@@ -417,6 +469,12 @@ class MainActivity : ComponentActivity(), RobotEvents {
 
     companion object {
         private const val TAG = "TemiFaces"
+
+        /** Reply to sentences with chirps (set false for a silent face). */
+        private const val BABBLE_REPLIES = true
+        /** A short pause before replying, like taking a breath; and before listening again after. */
+        private const val REPLY_DELAY_MS = 350L
+        private const val LISTEN_AFTER_BABBLE_MS = 250L
         private const val GREET_COOLDOWN_MS = 60_000L
 
         /** How long to wait for temi before using the camera instead. */
